@@ -166,6 +166,9 @@ plot_nc_input <- function(
     fig <- fig + facet_wrap(vars(!!!s_group_cols))
   }
 
+  ## theme
+  fig <- fig + theme_nowcastr()
+
   return(fig)
 }
 
@@ -207,7 +210,7 @@ plot_nc_input <- function(
 #' @seealso ggplot2::geom_raster, ggplot2::scale_fill_viridis_c
 #' @import ggplot2
 #' @importFrom scales percent
-#' @export
+#' @noRd
 plot_triangle <- function(
   df,
   col_value,
@@ -284,7 +287,7 @@ plot_triangle <- function(
 #' @seealso ggplot2::geom_line, ggplot2::scale_color_viridis_c
 #' @import ggplot2
 #' @importFrom scales percent
-#' @export
+#' @noRd
 plot_millipede <- function(
   df,
   col_value,
@@ -427,6 +430,9 @@ plot_delays <- function(
     fig <- fig + geom_line()
   }
 
+  ## theme
+  fig <- fig + theme_nowcastr()
+
   return(fig)
 }
 
@@ -505,6 +511,9 @@ plot_nowcast <- function(
       # color = "Groups",
     )
 
+  ## theme
+  fig <- fig + theme_nowcastr()
+
   return(fig)
 }
 
@@ -544,7 +553,8 @@ plot_nowcast <- function(
 #' @param which Which plot to draw, one of "results", "data", or "delays".
 #' @param option Either "millipede" or "triangle". Only for `which = "data"`.
 #' @param do_rescale Rescale values 0-1. Boolean. Only for `which = "data"` or `which = "delays"`.
-#' @param add_model_info Add model info to the plot. Boolean. Only for `which = "delays"`.
+#' @param add_model_info Add model info to the plot. Boolean. Colors plots blue or red. Only for `which = "delays" and "results"`.
+#' @param base_size theme base size. (allows to scale geom_text and geom_label sizes)
 #' @param ... Additional arguments passed to methods.
 #' @return A ggplot object.
 #' @import ggplot2
@@ -560,6 +570,7 @@ S7::method(plot, nowcast_results) <- function(
   add_model_info = TRUE,
   color1 = "#333333",
   color2 = "firebrick1",
+  base_size = 12,
   ...
   #
 ) {
@@ -591,8 +602,22 @@ S7::method(plot, nowcast_results) <- function(
   }
 
 
+  if (add_model_info && x@params$do_model_fitting) {
+    df_model_stats <-
+      tbl_models_stats(x) %>%
+      # solve t_to_95_model > max_delay
+      mutate(t_to_95_model = ifelse(t_to_95_model > x@max_delay, NA_real_, t_to_95_model)) %>%
+      rename()
+
+    color_good <- "dodgerblue2"
+    color_bad <- "firebrick2"
+
+    ggtextresize <- function(base_size, ratio = 0.5) {
+      ratio * base_size / ggplot2::.pt
+    }
+  }
+
   fig <- NULL ## default
-  base_size <- 15
 
   if (which == "data") {
     fig <- plot_nc_input(
@@ -620,78 +645,68 @@ S7::method(plot, nowcast_results) <- function(
     fig <-
       do.call(plot_delays, args) +
       labs(x = paste0("Delays [", x@params$time_units, "]"))
-    # + facet_wrap(vars(!!!s_group_cols))
 
-    # browser()
 
     if (add_model_info && x@params$do_model_fitting) {
-      # xxx todo:
-      # we should also be able to add stats if no model fitting?: t_to_95_obs
-
-      df_model_stats <- x %>%
-        tbl_models_stats()
-
-      ggtext_size <- function(base_size, ratio = 0.5) {
-        ratio * base_size / ggplot2::.pt
-      }
-
-      fig <-
-        fig +
+      fig <- fig +
+        geom_hline(
+          yintercept = 1,
+          alpha = 0.3,
+          linetype = "dashed"
+        ) +
+        ## GOOD / BAD: RECT COLOR ---
+        geom_rect(
+          data = df_model_stats,
+          inherit.aes = FALSE,
+          aes(fill = eval),
+          xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf,
+          alpha = 0.05
+        ) +
+        scale_fill_manual(
+          values = c("Good Fit" = color_good, "Bad Fit" = color_bad),
+          name = "Model Evaluation"
+        ) +
         ## MODEL STATS INFO ---
         geom_text(
           data = df_model_stats,
           aes(
             label = paste0(
               "model: ", trimws(modelname),
-              # "\niterations: ", iterations,
-              # "\nRSS: ", RSS %>% signif(2),
-              # "\nLog(RSS): ", log_RSS,
               "\nR2: ", signif(R2, 2), # should try R\u00b2, but superscript 2 is not allowed, non-ascii
               ""
             ),
-            # x = Inf, hjust = 1.5, ## far right
             x = x@max_delay * 0.7, hjust = 0, # 70% from the end
-            # y = ifelse(start_completeness_pred < 1, 1.04, .96),
-            # y = 1,
             y = end_completeness_pred,
             vjust = ifelse(start_completeness_pred < 1, 1.9, -.9), ## above or below the line
           ),
           color = "#666666",
           fontface = "bold",
-          # size = rel(3)
-          # size = 7 / .pt
-          size = ggtext_size(base_size)
+          size = ggtextresize(base_size) # size = rel(3) # size = 7 / .pt
         ) +
         ## MODEL TIME TO 95% ---
+        # scale_x_continuous(limits = c(NA, x@max_delay)) + # solve t_to_95_model > max_delay. but cant override scale_x later.
         geom_vline( ## doesnt force y limit to 0
           data = df_model_stats,
-          aes(xintercept = t_to_95_model),
+          aes(xintercept = t_to_95_model), ## can be > max_delay
+          # aes(xintercept = min(t_to_95_model, x@max_delay)), ## can be > max_delay
           alpha = 0.3,
           linetype = "dashed"
         ) +
-        # geom_segment( ## The segment option forces y scale to start at 0
-        #   data = df_model_stats,
-        #   aes(
-        #     x = t_to_95_model, xend = t_to_95_model,
-        #     y = 0, yend = ifelse(start_completeness_pred < 1, 0.95, 1.05)
-        #   ),
-        #   alpha = 0.3, # since overlap
-        #   linetype = "dashed"
-        # ) +
         geom_label(
           data = df_model_stats,
           aes(
             label = t_to_95_model,
-            x = t_to_95_model,
+            x = t_to_95_model, ## can be > max_delay
+            # x = min(t_to_95_model, x@max_delay), ## can be > max_delay
             y = ifelse(start_completeness_pred < 1, 0.95, 1.05),
             vjust = ifelse(start_completeness_pred < 1, 1.9, -.9),
           ),
-          # color = "#666666",
           alpha = 0.8,
           fontface = "bold",
-          # size = 7 / .pt
-          size = ggtext_size(base_size)
+          size = ggtextresize(base_size)
         )
+      ## avoid decimals, without changing number of breaks
+      # scale_x_continuous(breaks = function(x) unique(floor(pretty(x)))) +
     }
 
     # ## add t_to_95_model
@@ -729,17 +744,34 @@ S7::method(plot, nowcast_results) <- function(
         color1 = color1,
         color2 = color2
       )
+
+
+    if (add_model_info && x@params$do_model_fitting) {
+      fig <- fig +
+        ## GOOD / BAD: RECT COLOR ---
+        geom_rect(
+          data = df_model_stats,
+          inherit.aes = FALSE,
+          aes(fill = eval),
+          xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf,
+          alpha = 0.05
+        ) +
+        scale_fill_manual(
+          values = c("Good Fit" = color_good, "Bad Fit" = color_bad),
+          name = "Model Evaluation"
+        )
+    }
   } else {
     rlang::abort('invalid `which`. must be one of: "results", "data", "delays"')
   }
 
   if (!is.null(fig)) {
     ## theme
-    fig <- fig + theme_minimal(base_size)
+    fig <- fig + theme_nowcastr(base_size = base_size)
 
     ## facet_wrap
     if (x@n_groups > 1) {
-      wrapscales <- case_when(
+      smartscales <- case_when(
         (which == "data" & option == "triangle") ~ "fixed", ## issue is scales cannot have color scale free
         which == "results" ~ "free_y",
         !do_rescale ~ "free_y",
@@ -747,7 +779,7 @@ S7::method(plot, nowcast_results) <- function(
         TRUE ~ "free"
       )
 
-      fig <- fig + facet_wrap(vars(!!!s_group_cols), scales = wrapscales)
+      fig <- fig + facet_wrap(vars(!!!s_group_cols), scales = smartscales)
     }
   }
 
@@ -755,79 +787,4 @@ S7::method(plot, nowcast_results) <- function(
   fig <- fig + labs(caption = paste("Generated on", Sys.Date(), "; Last report date:", max(x@data[[str_col_rep]])))
 
   return(fig)
-}
-
-
-#' Unwrap nowcast models stats
-#' @param nc_obj A `nowcast_results` object.
-#' @param thresholds_r2 R squared threshold to classify `eval` into good or bad fit
-#' @return A tibble.
-#' @noRd
-tbl_models_stats <- function(
-  nc_obj,
-  thresholds_r2 = 0.8
-  # ,thresholds_rss = 0.011
-) {
-  group_cols <- nc_obj@params$group_cols
-  # s_group_cols <- if (is.null(group_cols) || length(group_cols) == 0) list(rlang::expr(1)) else rlang::syms(group_cols)
-
-
-  if (ncol(nc_obj@models) == 0) {
-    return(nc_obj@models)
-  } else {
-    nc_obj@models %>%
-      mutate(
-        R2 = purrr::map2_dbl(.data$data, .data$RSS, function(dat, rss) {
-          ss_tot <- sum((dat$y - mean(dat$y, na.rm = TRUE))^2)
-          if (ss_tot == 0) {
-            return(NA_real_)
-          } # Prevent division by zero if data is perfectly flat
-          round(1 - (rss / ss_tot), 3)
-        })
-      ) %>%
-      arrange(.data$R2, .data$RSS |> desc()) %>% ## worse on top
-      mutate(
-        start_completeness_obs = purrr::map_dbl(.data$data, ~ .x$y[which.min(.x$x)]) %>% round(2),
-        start_completeness_pred = purrr::map_dbl(.data$pred, ~ .x$y[which.min(.x$x)]) %>% round(2),
-        end_completeness_obs = purrr::map_dbl(.data$data, ~ .x$y[which.max(.x$x)]) %>% round(2),
-        end_completeness_pred = purrr::map_dbl(.data$pred, ~ .x$y[which.max(.x$x)]) %>% round(2),
-      ) %>%
-      mutate(
-        coefs_str = purrr::map_chr(.data$fit, ~ paste(signif(coef(.x), 2), collapse = ", "))
-      ) %>%
-      # mutate(log_RSS = log10(.data$RSS) %>% round(1), ) %>%
-      mutate(
-        t_to_95_model = .data$t_to_95_model %>% signif(2) # %>% paste(., nc_obj@params$unit),
-      ) %>%
-      tidyr::separate(
-        .data$coefs_str,
-        into = c("a", "b", "c"),
-        sep = ",",
-        convert = TRUE,
-        fill = "right"
-      ) %>%
-      ## eval good or bad fit
-      mutate(eval = case_when(
-        modelname != "linear" &
-          # RSS < thresholds_rss[1] &
-          R2 > thresholds_r2
-        ~ "Good Fit",
-        TRUE ~ "Bad Fit"
-      )) %>%
-      # select( -c("data", "pred", "fit") ) %>%
-      select(
-        all_of(group_cols),
-        "iterations",
-        "modelname",
-        "a", "b", "c",
-        "R2", "RSS",
-        # "log_RSS",
-        "t_to_95_obs", "t_to_95_model",
-        "start_completeness_obs",
-        "start_completeness_pred",
-        "end_completeness_obs",
-        "end_completeness_pred",
-        everything()
-      )
-  }
 }

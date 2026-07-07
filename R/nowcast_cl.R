@@ -1,9 +1,9 @@
 #' Nowcasting with Chain-Ladder Method
 #'
 #' Performs nowcasting using non-cumulative Chain-Ladder Method.
-#' Input dataset with 2 date columns; 1 value column and a flexible number of group columns.
-#' Output dataset with latest reported data joined with `completeness` ratio and final `value_predicted`
-#' You have the option to use model-free completeness ratio calculation (faster) or use model-fitted completeness (slower).
+#' Input dataset with 2 date columns; 1 value column; and a flexible number of group columns.
+#' Output dataset with latest reported data joined with `completeness` ratio and final `value_predicted`.
+#' You have the option to use model-free completeness ratio calculation or use model-fitted completeness.
 #'
 #' @param df A data.frame or tibble.
 #' @param col_date_occurrence Column name for the date of occurrence/reference.
@@ -182,7 +182,6 @@ nowcast_cl <- function(
       units = time_units, as_difftime = !do_delay_asnumeric
     )
 
-
   ### SET AUTO MAX DELAY -----
   if (is.null(max_delay)) {
     max_delay <- max(df_data_delays$delay)
@@ -199,15 +198,8 @@ nowcast_cl <- function(
   ## MAKE A THEORETICAL LIST OF DELAYS FROM MIN-MAX ---
   ## if some delays are missing then we add them here
   ## this will be used for model fitting
-  ## should follow pattern: c(min_delay, min_delay+1*time_units, min_delay+2*time_units, ..., max_delay ) )
-  # if (inherits(list_delays_input, "difftime")) {
-  list_delays <- as.difftime((as.numeric(min_delay)):as.numeric(max_delay), units = time_units)
-  # } else if (inherits(list_delays_input, "numeric")) {
-  #   list_delays <- as.numeric(min_delay):as.numeric(max_delay)
-  # } else {
-  #   rlang::abort("incorrect class for delays")
-  # }
 
+  list_delays <- as.difftime((as.numeric(min_delay)):as.numeric(max_delay), units = time_units)
   if (do_delay_asnumeric) {
     list_delays <- as.numeric(list_delays)
   }
@@ -217,16 +209,10 @@ nowcast_cl <- function(
   # -> smoother fits
 
 
-  # seq(as.numeric(min_delay), max_delay, by = time_units)
-  # seq(as.numeric(min_delay), max_delay)
-  # browser()
-  # seq(from = as.numeric(min_delay), to = as.numeric(max_delay), by = as.numeric(time_units)) %>% print()
-
-
   # todo: optimisation
   # trim data to speed up calculations
   # df_data_delays <- df_data_delays %>% filter(as.numeric(.data$delay) <= max_delay + 2)
-  # (2 is minimum to not impact df_completeness_details)
+  # (2 is minimum to not impact df_completeness_details, to verify)
 
   ### CALCULATE COMPLETENESS -----
   df_completeness_details <-
@@ -275,6 +261,9 @@ nowcast_cl <- function(
     df_completeness_details %>%
     ## 2 filters to select only trapeze of (max_delay x max_reportunits)
     filter(as.numeric(.data$delay) <= max_delay) %>%
+    ## get the last report date, by groups+delay, but only up to max_reportunits
+    ## (each group+delay, will have {max_reportunits} different report dates)
+    ## the oldest have higher reportweight
     slice_max(!!s_col_rep, n = max_reportunits, by = c(!!!s_group_cols, "delay")) %>%
     group_by(!!!s_group_cols, .data$delay) %>%
     summarise(
@@ -282,8 +271,8 @@ nowcast_cl <- function(
       completeness_avg = if (isTRUE(use_weighted_method)) stats::weighted.mean(.data$completeness, .data$reportweight, na.rm = TRUE) else mean(.data$completeness, na.rm = TRUE)
     ) %>%
     ungroup() %>%
-    filter(n >= min_completeness_samples) ## default is 1, no impact
-  ## NOTE: completeness_avg is slightly overstimated here. See BIAS1.
+    filter(n >= min_completeness_samples) ## default is 1 -> no impact
+  ## NOTE: completeness_avg is slightly overstimated here; cf. BIAS1
 
   if (all(is.na(df_completeness_observed$completeness_avg) | is.nan(df_completeness_observed$completeness_avg))) {
     rlang::abort(

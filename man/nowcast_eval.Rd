@@ -22,7 +22,8 @@ nowcast_eval(
   model_names = c("monomolecular", "vonbertalanffy", "logistic", "gompertz",
     "asymptotic", "linear"),
   do_use_modelled_completeness = TRUE,
-  rss_threshold = 0.01
+  rss_threshold = 0.01,
+  show_cli_progress_bar = FALSE
 )
 }
 \arguments{
@@ -68,22 +69,16 @@ Boolean or NULL (for auto selective).  (unused if do_model_fitting=FALSE)}
 \item{rss_threshold}{Minimum RSS threshold to use model-fitted values.
 Only used if do_use_modelled_completeness is NULL.
 If the RSS of the fit is higher than this then observed completeness is used for nowcasting.}
+
+\item{show_cli_progress_bar}{Logical. Should a progress bar be shown? (using cli package)}
 }
 \value{
-An S7 object of class \code{nowcast_eval_results} with slots:
-\describe{
-\item{detail}{data.frame with per-prediction errors (one row per occurrence date x delay x past period).}
-\item{summary}{data.frame with aggregated SMAPE and proportion_pred_is_better, by group and delay.}
-\item{params}{list of parameters used.}
-\item{n_past}{number of past periods evaluated.}
-\item{time_start}{POSIXct start time.}
-\item{time_end}{POSIXct end time.}
-}
+An S7 object of class \link{nowcast_eval_results}.
 }
 \description{
 Evaluates the historical performance of \code{nowcast_cl()} by repeatedly
 peeling back the most recent reporting period and comparing predictions
-against the eventually-reported true values (highest \code{col_date_reporting}
+against the last reported values (highest \code{col_date_reporting}
 per occurrence date).
 }
 \examples{

@@ -10,7 +10,7 @@
 #' @return A Shiny app object.
 #'
 #' @export
-explore_nowcast <- function(nc_obj) {
+nowcast_explore <- function(nc_obj) {
   if (!requireNamespace("shiny", quietly = TRUE)) stop("Package 'shiny' required.")
   if (!requireNamespace("DT", quietly = TRUE)) stop("Package 'DT' required.")
   if (!requireNamespace("bslib", quietly = TRUE)) stop("Package 'bslib' required.")
@@ -137,13 +137,15 @@ explore_nowcast <- function(nc_obj) {
     output$plot_delays <- shiny::renderPlot({
       shiny::req(selected_group())
       filtered_obj <- filter_nc(nc_obj, selected_group())
-      plot(filtered_obj, which = "delays")
+      plot(filtered_obj, which = "delays") +
+        theme(legend.position = "none")
     })
 
     output$plot_results <- shiny::renderPlot({
       shiny::req(selected_group())
       filtered_obj <- filter_nc(nc_obj, selected_group())
-      plot(filtered_obj, which = "results")
+      plot(filtered_obj, which = "results") +
+        theme(legend.position = "none")
     })
   }
 
